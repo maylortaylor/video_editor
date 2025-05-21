@@ -819,7 +819,7 @@ def create_logo_overlay_filter(
     target_aspect="vertical_portrait",
     fade_in_duration=2.0,
     fade_out_duration=2.0,
-    display_duration=10.0,
+    display_duration=8.0,
 ):
     """
     Create FFmpeg filter string for a logo overlay with fade effects.
@@ -849,12 +849,13 @@ def create_logo_overlay_filter(
     full_opacity_end = min(full_opacity_start + display_duration, video_duration)
     end_time = min(full_opacity_end + fade_out_duration, video_duration)
 
-    # Create the filter string with proper input/output labels
+    # Create the filter string with proper input/output labels and fade effects
     filter_string = (
-        f"movie={logo_path},format=rgba,scale=w='min(iw,{target_width*0.3})':h=-1,"
-        f"fade=t=in:st=0:d={fade_in_duration}:alpha=1,"
-        f"fade=t=out:st={full_opacity_end}:d={fade_out_duration}:alpha=1[logo];"
-        f"[0:v][logo]overlay=x='(W-w)/2':y={y_pos}:enable='between(t,0,{end_time})'[vout]"
+        f"movie={logo_path},format=rgba,scale=w='min(iw,{target_width*0.3})':h=-1[logo];"
+        f"[0:v][logo]overlay=x='(W-w)/2':y={y_pos}:"
+        f"enable='between(t,{start_time},{end_time})':"
+        f"alpha='if(lt(t,{full_opacity_start}),(t-{start_time})/{fade_in_duration},"
+        f"if(gt(t,{full_opacity_end}),1-(t-{full_opacity_end})/{fade_out_duration},1))'[vout]"
     )
 
     print(f"Debug: Using logo filter: {filter_string}")
