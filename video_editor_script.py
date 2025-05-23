@@ -840,8 +840,8 @@ def create_logo_overlay_filter(
     target_width = ASPECT_RATIOS[target_aspect]["width"]
     target_height = ASPECT_RATIOS[target_aspect]["height"]
 
-    # Position logo near top (20% from top)
-    y_pos = f"h*0.2"
+    # Position logo half way down the screen
+    y_pos = f"h*0.5"
 
     # Calculate timing
     start_time = 0
@@ -853,9 +853,11 @@ def create_logo_overlay_filter(
     filter_string = (
         f"movie={logo_path},format=rgba,scale=w='min(iw,{target_width*0.3})':h=-1[logo];"
         f"[0:v][logo]overlay=x='(W-w)/2':y={y_pos}:"
-        f"enable='between(t,{start_time},{end_time})':"
-        f"alpha='if(lt(t,{full_opacity_start}),(t-{start_time})/{fade_in_duration},"
-        f"if(gt(t,{full_opacity_end}),1-(t-{full_opacity_end})/{fade_out_duration},1))'[vout]"
+        f"enable=between(t\\,{start_time}\\,{end_time}):"
+        # f"alpha=if(lt(t\\,{full_opacity_start})\\,(t-{start_time})/{fade_in_duration}\\,"
+        # f"if(gt(t\\,{full_opacity_end})\\,1-(t-{full_opacity_end})/{fade_out_duration}\\,1))[vout]"
+        f"alpha=if(lt(t\\,{full_opacity_start})\\,(t-{start_time})/{fade_in_duration}\\,"
+        f"if(gt(t\\,{full_opacity_end})\\,1-(t-{full_opacity_end})/{fade_out_duration}\\,1))[vout]"
     )
 
     print(f"Debug: Using logo filter: {filter_string}")
