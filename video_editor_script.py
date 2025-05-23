@@ -820,10 +820,11 @@ def create_logo_overlay_filter(
     fade_in_duration=2.0,
     fade_out_duration=2.0,
     display_duration=8.0,
+    input_stream="[0:v]",
+    output_stream="[vout]"
 ):
     """
     Create FFmpeg filter string for a logo overlay with fade effects.
-    
     Args:
         video_duration: Total duration of the video
         logo_path: Path to the logo file
@@ -831,35 +832,41 @@ def create_logo_overlay_filter(
         fade_in_duration: Duration of fade in effect in seconds
         fade_out_duration: Duration of fade out effect in seconds
         display_duration: Total duration to display the logo in seconds
+        input_stream: Input stream label (e.g., "[tmp1]" or "[0:v]")
+        output_stream: Output stream label (e.g., "[vout]" or "[final]")
     """
     if not logo_path or not os.path.exists(logo_path):
         print(f"Warning: Logo file not found: {logo_path}")
         return ""
-
+    
     # Get target dimensions
     target_width = ASPECT_RATIOS[target_aspect]["width"]
     target_height = ASPECT_RATIOS[target_aspect]["height"]
-
+    
     # Position logo half way down the screen
     y_pos = f"h*0.5"
-
+    
     # Calculate timing
     start_time = 0
-    full_opacity_start = start_time + fade_in_duration
-    full_opacity_end = min(full_opacity_start + display_duration, video_duration)
-    end_time = min(full_opacity_end + fade_out_duration, video_duration)
-
-    # Create the filter string with proper input/output labels and fade effects
+    fade_in_end = start_time + fade_in_duration
+    fade_out_start = start_time + display_duration - fade_out_duration
+    end_time = start_time + display_duration
+    
+    # Ensure times don't exceed video duration
+    end_time = min(end_time, video_duration)
+    fade_out_start = min(fade_out_start, video_duration - fade_out_duration)
+    
+    # Create the filter string with proper fade effects
+    # The key is to apply the fade effect to the logo stream before overlaying
     filter_string = (
-        f"movie={logo_path},format=rgba,scale=w='min(iw,{target_width*0.3})':h=-1[logo];"
-        f"[0:v][logo]overlay=x='(W-w)/2':y={y_pos}:"
-        f"enable=between(t\\,{start_time}\\,{end_time}):"
-        # f"alpha=if(lt(t\\,{full_opacity_start})\\,(t-{start_time})/{fade_in_duration}\\,"
-        # f"if(gt(t\\,{full_opacity_end})\\,1-(t-{full_opacity_end})/{fade_out_duration}\\,1))[vout]"
-        f"alpha=if(lt(t\\,{full_opacity_start})\\,(t-{start_time})/{fade_in_duration}\\,"
-        f"if(gt(t\\,{full_opacity_end})\\,1-(t-{full_opacity_end})/{fade_out_duration}\\,1))[vout]"
+        f"movie={logo_path}:loop=1,setpts=PTS-STARTPTS,format=rgba,"
+        f"scale=w='min(iw,{target_width*0.3})':h=-1,"
+        f"fade=t=in:st={start_time}:d={fade_in_duration}:alpha=1,"
+        f"fade=t=out:st={fade_out_start}:d={fade_out_duration}:alpha=1[logo];"
+        f"{input_stream}[logo]overlay=x='(W-w)/2':y={y_pos}:"
+        f"enable='between(t,{start_time},{end_time})'{output_stream}"
     )
-
+    
     print(f"Debug: Using logo filter: {filter_string}")
     return filter_string
 
@@ -1214,11 +1221,21 @@ def fallback_create_output(
 
     # Add logo overlay if provided
     if logo_path and os.path.exists(logo_path):
-        logo_filter = (
-            f"movie={logo_path},format=rgba,scale=w='min(iw,{target_width*0.3})':h=-1[logo];"
-            f"{video_output}[logo]overlay=x='(W-w)/2':y='h*0.2'[vout]"
+        logo_filter = create_logo_overlay_filter(
+            video_duration=video_duration,
+            logo_path=logo_path,
+            target_aspect=target_aspect,
+            fade_in_duration=logo_fade_in,
+            fade_out_duration=logo_fade_out,
+            display_duration=logo_duration,
+            input_stream=video_output,  # Use the current video output as input
+            output_stream="[vout]"  # Final output
         )
-        filter_complex.append(logo_filter)
+        if logo_filter:
+            filter_complex.append(logo_filter)
+            video_output = "[vout]"
+    elif video_output != "[vout]":  # If no logo but we have text, ensure proper output label
+        filter_complex.append(f"{video_output}null[vout]")
         video_output = "[vout]"
 
     # Handle audio mixing only if we have audio streams
@@ -1726,7 +1743,15 @@ def create_video_montage(
                     fade_in_duration=logo_fade_in,
                     fade_out_duration=logo_fade_out,
                     display_duration=logo_duration,
+                    input_stream=video_output,  # Use the current video output as input
+                    output_stream="[vout]"  # Final output
                 )
+                if logo_filter:
+                    filter_complex.append(logo_filter)
+                    video_output = "[vout]"
+                elif video_output != "[vout]":  # If no logo but we have text, ensure proper output label
+                    filter_complex.append(f"{video_output}null[vout]")
+                    video_output = "[vout]"
 
                 # Set target dimensions
                 target_width = ASPECT_RATIOS[target_aspect]["width"]
