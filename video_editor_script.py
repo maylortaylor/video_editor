@@ -825,15 +825,6 @@ def create_logo_overlay_filter(
 ):
     """
     Create FFmpeg filter string for a logo overlay with fade effects.
-    Args:
-        video_duration: Total duration of the video
-        logo_path: Path to the logo file
-        target_aspect: Target aspect ratio
-        fade_in_duration: Duration of fade in effect in seconds
-        fade_out_duration: Duration of fade out effect in seconds
-        display_duration: Total duration to display the logo in seconds
-        input_stream: Input stream label (e.g., "[tmp1]" or "[0:v]")
-        output_stream: Output stream label (e.g., "[vout]" or "[final]")
     """
     if not logo_path or not os.path.exists(logo_path):
         print(f"Warning: Logo file not found: {logo_path}")
@@ -843,8 +834,8 @@ def create_logo_overlay_filter(
     target_width = ASPECT_RATIOS[target_aspect]["width"]
     target_height = ASPECT_RATIOS[target_aspect]["height"]
     
-    # Position logo half way down the screen
-    y_pos = f"h*0.5"
+    # Position logo at 20% from top
+    y_pos = f"h*0.2"
     
     # Calculate timing
     start_time = 0
@@ -857,17 +848,24 @@ def create_logo_overlay_filter(
     fade_out_start = min(fade_out_start, video_duration - fade_out_duration)
     
     # Create the filter string with proper fade effects
-    # The key is to apply the fade effect to the logo stream before overlaying
-    filter_string = (
-        f"movie={logo_path}:loop=1,setpts=PTS-STARTPTS,format=rgba,"
-        f"scale=w='min(iw,{target_width*0.3})':h=-1,"
+    # First part: Load and prepare the logo
+    movie_part = (
+        f"movie={logo_path}:loop=1,setpts=PTS-STARTPTS,"
+        f"format=rgba,scale=w='min(iw,{target_width*0.3})':h=-1,"
         f"fade=t=in:st={start_time}:d={fade_in_duration}:alpha=1,"
-        f"fade=t=out:st={fade_out_start}:d={fade_out_duration}:alpha=1[logo];"
+        f"fade=t=out:st={fade_out_start}:d={fade_out_duration}:alpha=1[logo]"
+    )
+    
+    # Second part: Overlay the logo on the video
+    overlay_part = (
         f"{input_stream}[logo]overlay=x='(W-w)/2':y={y_pos}:"
         f"enable='between(t,{start_time},{end_time})'{output_stream}"
     )
     
-    print(f"Debug: Using logo filter: {filter_string}")
+    # Combine both parts
+    filter_string = f"{movie_part};{overlay_part}"
+    
+    print(f"Debug: Generated logo filter: {filter_string}")
     return filter_string
 
 
@@ -1218,9 +1216,11 @@ def fallback_create_output(
             text_filter = text_filter.replace("[vout]", "")
             filter_complex.append(f"{video_output}{text_filter}[tmp1]")
             video_output = "[tmp1]"
+            print(f"Debug: Added text filter: {text_filter}")
 
     # Add logo overlay if provided
     if logo_path and os.path.exists(logo_path):
+        print(f"Debug: Adding logo from path: {logo_path}")
         logo_filter = create_logo_overlay_filter(
             video_duration=video_duration,
             logo_path=logo_path,
@@ -1232,11 +1232,26 @@ def fallback_create_output(
             output_stream="[vout]"  # Final output
         )
         if logo_filter:
-            filter_complex.append(logo_filter)
-            video_output = "[vout]"
+            print(f"Debug: Logo filter string: {logo_filter}")
+            # Split the logo filter into movie and overlay parts
+            logo_parts = logo_filter.split(";")
+            if len(logo_parts) == 2:
+                movie_part = logo_parts[0]
+                overlay_part = logo_parts[1]
+                # Add movie part first
+                filter_complex.append(movie_part)
+                # Then add overlay part with correct input
+                filter_complex.append(overlay_part)
+                video_output = "[vout]"
+                print("Debug: Added logo filter parts to complex")
+            else:
+                print("Debug: Logo filter format unexpected")
+        else:
+            print("Debug: No logo filter generated")
     elif video_output != "[vout]":  # If no logo but we have text, ensure proper output label
         filter_complex.append(f"{video_output}null[vout]")
         video_output = "[vout]"
+        print("Debug: Added null filter to complete chain")
 
     # Handle audio mixing only if we have audio streams
     if audio_streams:
@@ -1247,7 +1262,7 @@ def fallback_create_output(
         audio_output = None
 
     filter_complex_str = ";".join(filter_complex)
-    print("Debug: Filter complex string:", filter_complex_str)  # Add debug output
+    print("Debug: Final filter complex string:", filter_complex_str)
 
     # Build the final FFmpeg command
     cmd = ["ffmpeg", "-y"]
@@ -1258,7 +1273,6 @@ def fallback_create_output(
     # Only add audio mapping if we have audio
     if audio_output:
         cmd.extend(["-map", audio_output])
-        cmd.extend(["-c:a", "aac", "-b:a", "128k"])  # Standard audio bitrate for social media
 
     # Add video codec settings optimized for social media
     cmd.extend([
@@ -1747,11 +1761,26 @@ def create_video_montage(
                     output_stream="[vout]"  # Final output
                 )
                 if logo_filter:
-                    filter_complex.append(logo_filter)
-                    video_output = "[vout]"
-                elif video_output != "[vout]":  # If no logo but we have text, ensure proper output label
-                    filter_complex.append(f"{video_output}null[vout]")
-                    video_output = "[vout]"
+                    print(f"Debug: Logo filter string: {logo_filter}")
+                    # Split the logo filter into movie and overlay parts
+                    logo_parts = logo_filter.split(";")
+                    if len(logo_parts) == 2:
+                        movie_part = logo_parts[0]
+                        overlay_part = logo_parts[1]
+                        # Add movie part first
+                        filter_complex.append(movie_part)
+                        # Then add overlay part with correct input
+                        filter_complex.append(overlay_part)
+                        video_output = "[vout]"
+                        print("Debug: Added logo filter parts to complex")
+                    else:
+                        print("Debug: Logo filter format unexpected")
+                else:
+                    print("Debug: No logo filter generated")
+                    if video_output != "[vout]":  # If no logo but we have text, ensure proper output label
+                        filter_complex.append(f"{video_output}null[vout]")
+                        video_output = "[vout]"
+                        print("Debug: Added null filter to complete chain")
 
                 # Set target dimensions
                 target_width = ASPECT_RATIOS[target_aspect]["width"]
